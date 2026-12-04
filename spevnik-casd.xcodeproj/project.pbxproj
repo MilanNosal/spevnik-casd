@@ -14,7 +14,6 @@
 		3B65FCF12FFA718200FF8E86 /* TagFilterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B65FCF02FFA718200FF8E86 /* TagFilterView.swift */; };
 		3B65FCF32FFA73B100FF8E86 /* SongTagEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B65FCF22FFA73B100FF8E86 /* SongTagEditorView.swift */; };
 		3B65FCF52FFA848000FF8E86 /* BuiltInTag.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B65FCF42FFA848000FF8E86 /* BuiltInTag.swift */; };
-		9907545E2BEE771A00A2DC5B /* SwiftUIPager in Frameworks */ = {isa = PBXBuildFile; productRef = 9907545D2BEE771A00A2DC5B /* SwiftUIPager */; };
 		990754602BEE774D00A2DC5B /* SongsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9907545F2BEE774D00A2DC5B /* SongsView.swift */; };
 		990754622BEE78A600A2DC5B /* SongView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990754612BEE78A600A2DC5B /* SongView.swift */; };
 		9950017D2BCF03D000B50F76 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9950017C2BCF03D000B50F76 /* SettingsView.swift */; };
@@ -56,7 +55,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				9907545E2BEE771A00A2DC5B /* SwiftUIPager in Frameworks */,
 				3B65FCE92FFA527D00FF8E86 /* ZIPFoundation in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -162,7 +160,6 @@
 			);
 			name = "spevnik-casd";
 			packageProductDependencies = (
-				9907545D2BEE771A00A2DC5B /* SwiftUIPager */,
 				3B65FCE82FFA527D00FF8E86 /* ZIPFoundation */,
 			);
 			productName = "spevnik-casd";
@@ -194,7 +191,6 @@
 			);
 			mainGroup = 99FC291B2BCD9CC600736C65;
 			packageReferences = (
-				9907545C2BEE771A00A2DC5B /* XCRemoteSwiftPackageReference "SwiftUIPager" */,
 				3B65FCE72FFA527D00FF8E86 /* XCRemoteSwiftPackageReference "ZIPFoundation" */,
 			);
 			productRefGroup = 99FC29252BCD9CC600736C65 /* Products */;
@@ -464,14 +460,6 @@
 				minimumVersion = 0.9.20;
 			};
 		};
-		9907545C2BEE771A00A2DC5B /* XCRemoteSwiftPackageReference "SwiftUIPager" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/fermoya/SwiftUIPager.git";
-			requirement = {
-				branch = main;
-				kind = branch;
-			};
-		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -479,11 +467,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 3B65FCE72FFA527D00FF8E86 /* XCRemoteSwiftPackageReference "ZIPFoundation" */;
 			productName = ZIPFoundation;
-		};
-		9907545D2BEE771A00A2DC5B /* SwiftUIPager */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 9907545C2BEE771A00A2DC5B /* XCRemoteSwiftPackageReference "SwiftUIPager" */;
-			productName = SwiftUIPager;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

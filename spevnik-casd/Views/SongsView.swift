@@ -1,26 +1,28 @@
 import SwiftUI
-import SwiftUIPager
 
 struct SongsView: View {
     let songs: [Song]
 
-    @ObservedObject var page: Page
-    
+    /// Number of the currently visible song. The caller sets it before
+    /// navigating here; swiping updates it back through the binding.
+    @Binding var currentNumber: Int?
+
     var body: some View {
-        VStack {
-            Pager(page: page, data: songs, id: \.number) { song in
-                SongView(song: song)
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 0) {
+                ForEach(songs, id: \.number) { song in
+                    SongView(song: song)
+                        .containerRelativeFrame(.horizontal)
+                }
             }
-            .pagingPriority(.simultaneous)
-            .expandPageToEdges()
-            .delaysTouches(true)
-            .loopPages()
-            .draggingAnimation(.interactive)
+            .scrollTargetLayout()
         }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $currentNumber)
+        .scrollIndicators(.hidden)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                if songs.indices.contains(page.index) {
-                    let song = songs[page.index]
+                if let song = songs.first(where: { $0.number == currentNumber }) {
                     HStack(alignment: .center, spacing: 12) {
                         Text("\(song.formattedNumber())").bold().monospaced().opacity(0.8)
                         Text(song.title)

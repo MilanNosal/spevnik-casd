@@ -1,6 +1,5 @@
 import SwiftUI
 import SwiftData
-import SwiftUIPager
 
 struct MainView: View {
     
@@ -23,7 +22,7 @@ struct MainView: View {
     @State private var isShowingFilter = false
     @State private var searchText = ""
     @State private var selectedTags: Set<TagID> = []
-    @StateObject private var page: Page = .first()
+    @State private var currentSongNumber: Int?
 
     /// Built-in tag names from the precomputed catalog.
     private var builtInTagNames: [String] {
@@ -91,7 +90,7 @@ struct MainView: View {
                 ScrollView {
                     LazyVStack {
                         ForEach(filtered) { song in
-                            row(song: song, in: filtered)
+                            row(song: song)
                         }
                     }
                     .padding(EdgeInsets(top: 12, leading: 0, bottom: 12, trailing: 0))
@@ -153,17 +152,14 @@ struct MainView: View {
                 SettingsView()
             })
             .navigationDestination(isPresented: $isShowingSongDetail, destination: {
-                SongsView(songs: filtered, page: page)
+                SongsView(songs: filtered, currentNumber: $currentSongNumber)
             })
     }
 
     @ViewBuilder
-    private func row(song: Song, in filtered: [Song]) -> some View {
+    private func row(song: Song) -> some View {
         Button {
-            guard let index = filtered.firstIndex(of: song) else { return }
-            withAnimation(.none) {
-                page.update(.new(index: index))
-            }
+            currentSongNumber = song.number
             isShowingSongDetail = true
         } label: {
             HStack(alignment: .center, spacing: 12) {

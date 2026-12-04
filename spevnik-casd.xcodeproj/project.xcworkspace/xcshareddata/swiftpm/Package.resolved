@@ -2,15 +2,6 @@
   "originHash" : "a0fbc0efe5d39f2ad2cb30700cf6f011523e00ec3159dc02badfc26b617f45c8",
   "pins" : [
     {
-      "identity" : "swiftuipager",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/fermoya/SwiftUIPager.git",
-      "state" : {
-        "branch" : "main",
-        "revision" : "232675d4a401dbfea81be7cafdbfb8ab7e4844ac"
-      }
-    },
-    {
       "identity" : "zipfoundation",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/weichsel/ZIPFoundation",
