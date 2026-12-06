@@ -22,7 +22,10 @@ struct spevnik_casdApp: App {
         }
     }()
     
-    @AppStorage("org.valesoft.songbook.version") private var songBookVersion: String?
+    /// Data version of the songbook archive last seeded into the store. The
+    /// default 0 never matches a real archive version (they start at 1), so a
+    /// fresh install — and every install predating data versioning — seeds.
+    @AppStorage("org.valesoft.casd.seededDataVersion") private var seededDataVersion: Int = 0
 
     @State private var loadFailed = false
     @State private var sheetStore = SheetStore()
@@ -47,7 +50,7 @@ struct spevnik_casdApp: App {
 
     @MainActor
     private func updateSongBookIfNewUpdate() {
-        guard songBookVersion != Bundle.main.appBuild else {
+        guard seededDataVersion != songBookDataVersion else {
             return
         }
         guard let songs = parseSongsFromArchive() else {
@@ -96,7 +99,7 @@ struct spevnik_casdApp: App {
 
         reconcileBuiltInTags(from: songs, in: context)
 
-        songBookVersion = Bundle.main.appBuild
+        seededDataVersion = songBookDataVersion
     }
 
     /// Rebuilds the `BuiltInTag` catalog to match the distinct set of tags in the

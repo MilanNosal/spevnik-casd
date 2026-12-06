@@ -1,0 +1,49 @@
+name: spevnik-casd
+
+options:
+  developmentLanguage: en
+  deploymentTarget:
+    iOS: "18.0"
+
+packages:
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation
+    from: 0.9.21
+
+targets:
+  spevnik-casd:
+    type: application
+    platform: iOS
+    sources:
+      - path: spevnik-casd
+        excludes:
+          # Not yet wired into the app; will be bundled with the multi-songbook work.
+          - Resources/spevnik-zh.json
+          - Resources/spevnik-ps.json
+          - Resources/references.json
+    dependencies:
+      - package: ZIPFoundation
+    scheme: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.valesoft.casd.spevnik-casd
+        MARKETING_VERSION: 1.1.0
+        CURRENT_PROJECT_VERSION: 5
+        DEVELOPMENT_TEAM: D89CSBBCFJ
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_VERSION: "5.0"
+        ENABLE_PREVIEWS: YES
+        DEVELOPMENT_ASSET_PATHS: '"spevnik-casd/Preview Content"'
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+        STRING_CATALOG_GENERATE_SYMBOLS: YES
+        SWIFT_EMIT_LOC_STRINGS: YES
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: CASD Spevník
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.music
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight

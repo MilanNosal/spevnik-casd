@@ -1,7 +1,13 @@
 import Foundation
 
+/// Version of the bundled songbook data (`spevnik-sh.json`). Bump by hand
+/// whenever the bundled data changes — the app re-seeds the store when this
+/// differs from the last seeded version. Starts at 1; the stored default is 0,
+/// so fresh installs and installs predating data versioning seed once.
+let songBookDataVersion = 1
+
 func parseSongsFromArchive() -> [SongStub]? {
-    guard let url = Bundle.main.url(forResource: "spevnik", withExtension: "json"),
+    guard let url = Bundle.main.url(forResource: "spevnik-sh", withExtension: "json"),
           let data = try? Data(contentsOf: url),
           let songs = try? JSONDecoder().decode([SongStub].self, from: data) else {
         return nil

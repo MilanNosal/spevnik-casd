@@ -1,34 +1,152 @@
 import SwiftUI
+import SwiftData
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
 
     @AppStorage("org.valesoft.casd.breakingLines") private var showLineBreaks = true
 
     @Environment(SheetStore.self) private var sheetStore
+    @Environment(\.modelContext) private var modelContext
+
+    @Query(sort: \UserTag.name) private var userTags: [UserTag]
 
     @State private var isConfirmingDelete = false
 
+    @State private var exportDocument: ProfileBackupDocument?
+    @State private var pendingImport: ProfileBackup?
+    @State private var isPickingImportFile = false
+    @State private var resultMessage: String?
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
 
-            Toggle("Zalomenie riadkov", isOn: $showLineBreaks)
+                Toggle("Zalomenie riadkov", isOn: $showLineBreaks)
 
-            Divider()
+                Divider()
 
-            sheetMusicSection
+                sheetMusicSection
 
-            VStack(alignment: .center, spacing: 2) {
-                Text("milan.nosal@gmail.com").font(.footnote).bold()
-                Text(Bundle.main.appName).font(.footnote).bold()
-                Text("\(Bundle.main.appVersionLong) (\(Bundle.main.appBuild))").font(.footnote)
+                Divider()
+
+                userTagsSection
+
+                VStack(alignment: .center, spacing: 2) {
+                    Text("milan.nosal@gmail.com").font(.footnote).bold()
+                    Text(Bundle.main.appName).font(.footnote).bold()
+                    Text("\(Bundle.main.appVersionLong) (\(Bundle.main.appBuild))").font(.footnote)
+                }
+                .opacity(0.8)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.top, 24)
             }
-            .opacity(0.8)
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.top, 24)
-
-            Spacer()
+            .padding()
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding()
+        .fileExporter(isPresented: Binding(get: { exportDocument != nil },
+                                           set: { if !$0 { exportDocument = nil } }),
+                      document: exportDocument,
+                      contentType: .json,
+                      defaultFilename: ProfileBackup.suggestedFileName()) { result in
+            if case .failure(let error) = result {
+                resultMessage = "Export zlyhal: \(error.localizedDescription)"
+            }
+        }
+        .fileImporter(isPresented: $isPickingImportFile, allowedContentTypes: [.json]) { result in
+            handlePickedImportFile(result)
+        }
+        .confirmationDialog(importDialogTitle,
+                            isPresented: Binding(get: { pendingImport != nil },
+                                                 set: { if !$0 { pendingImport = nil } }),
+                            titleVisibility: .visible,
+                            presenting: pendingImport) { backup in
+            Button("Pridať k existujúcim") { runImport(backup, mode: .merge) }
+            Button("Nahradiť existujúce", role: .destructive) { runImport(backup, mode: .replace) }
+            Button("Zrušiť", role: .cancel) { }
+        } message: { _ in
+            Text("Pridanie zlúči údaje s existujúcimi a nič nezmaže. Nahradenie najprv odstráni terajšie osobné údaje.")
+        }
+        .alert("Záloha",
+               isPresented: Binding(get: { resultMessage != nil },
+                                    set: { if !$0 { resultMessage = nil } })) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text(resultMessage ?? "")
+        }
+    }
+
+    // MARK: - User tags backup
+
+    @ViewBuilder
+    private var userTagsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Osobné údaje").font(.headline)
+
+            Text(userTags.isEmpty
+                 ? "Zatiaľ nemáte žiadne osobné údaje na zálohovanie."
+                 : "Záloha obsahuje vaše osobné údaje — momentálne \(formattedTagCount(userTags.count)) a priradené piesne.")
+                .font(.footnote).opacity(0.8)
+
+            HStack(spacing: 12) {
+                Button("Exportovať") { prepareExport() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(userTags.isEmpty)
+
+                Button("Importovať") { isPickingImportFile = true }
+                    .buttonStyle(.bordered)
+            }
+        }
+    }
+
+    private var importDialogTitle: String {
+        guard let backup = pendingImport else { return "" }
+        return "Importovať zálohu (\(formattedTagCount(backup.sanitizedTags.count)))?"
+    }
+
+    private func formattedTagCount(_ count: Int) -> String {
+        switch count {
+        case 1: return "1 tému"
+        case 2...4: return "\(count) témy"
+        default: return "\(count) tém"
+        }
+    }
+
+    private func prepareExport() {
+        do {
+            exportDocument = ProfileBackupDocument(data: try ProfileBackup.exportData(from: modelContext))
+        } catch {
+            resultMessage = "Export zlyhal: \(error.localizedDescription)"
+        }
+    }
+
+    private func handlePickedImportFile(_ result: Result<URL, Error>) {
+        switch result {
+        case .failure(let error):
+            // Stay silent only for an actual cancellation; surface file-provider
+            // and access errors, which would otherwise look like a no-op.
+            if (error as? CocoaError)?.code != .userCancelled {
+                resultMessage = "Import zlyhal: \(error.localizedDescription)"
+            }
+        case .success(let url):
+            do {
+                let accessing = url.startAccessingSecurityScopedResource()
+                defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+                pendingImport = try ProfileBackup.decode(try Data(contentsOf: url))
+            } catch {
+                resultMessage = (error as? ProfileBackupError)?.errorDescription
+                    ?? ProfileBackupError.unreadable.errorDescription
+            }
+        }
+    }
+
+    private func runImport(_ backup: ProfileBackup, mode: ProfileBackup.ImportMode) {
+        do {
+            let summary = try backup.apply(mode: mode, in: modelContext)
+            resultMessage = "Importovaných: \(formattedTagCount(summary.importedTags))."
+        } catch {
+            resultMessage = "Import zlyhal: \(error.localizedDescription)"
+        }
     }
 
     @ViewBuilder
@@ -102,6 +220,25 @@ private struct AnimatedEllipsisText: View {
                         .contentTransition(.identity)
                 }
         }
+    }
+}
+
+/// Wraps the exported JSON for `fileExporter`.
+struct ProfileBackupDocument: FileDocument {
+    static let readableContentTypes: [UTType] = [.json]
+
+    var data: Data
+
+    init(data: Data) {
+        self.data = data
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        data = configuration.file.regularFileContents ?? Data()
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
     }
 }
 
