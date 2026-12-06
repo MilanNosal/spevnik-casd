@@ -12,6 +12,8 @@ struct SheetMusicView: View {
         sheetNames.compactMap { sheetStore.imageURL(for: $0) }
     }
 
+    @State private var currentPage: Int?
+
     var body: some View {
         NavigationStack {
             Group {
@@ -20,12 +22,35 @@ struct SheetMusicView: View {
                     ContentUnavailableView("Noty nie sú k dispozícii",
                                            systemImage: "music.note.list")
                 } else {
-                    TabView {
-                        ForEach(urls, id: \.self) { url in
-                            ZoomableImage(url: url)
+                    // Paged ScrollView instead of TabView(.page): the TabView's
+                    // transition is easily interrupted mid-swipe (e.g. by the
+                    // async image loads changing state), stalling between pages.
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 0) {
+                            ForEach(Array(urls.enumerated()), id: \.offset) { index, url in
+                                // Full-size pages: with only the width fixed, the
+                                // page is as tall as the fitted image and the
+                                // scroll view clips a zoomed image at the content
+                                // ratio instead of the screen edges. Each page is
+                                // clipped to its own bounds — the scroll view only
+                                // clips the whole strip, so a zoomed image would
+                                // otherwise overlap the neighboring page.
+                                ZoomableImage(url: url, isCurrent: index == (currentPage ?? 0))
+                                    .containerRelativeFrame([.horizontal, .vertical])
+                                    .clipped()
+                                    .id(index)
+                            }
+                        }
+                        .scrollTargetLayout()
+                    }
+                    .scrollTargetBehavior(.paging)
+                    .scrollPosition(id: $currentPage)
+                    .scrollIndicators(.hidden)
+                    .overlay(alignment: .bottom) {
+                        if urls.count > 1 {
+                            pageDots(count: urls.count)
                         }
                     }
-                    .tabViewStyle(.page(indexDisplayMode: urls.count > 1 ? .automatic : .never))
                     .background(Color.black.opacity(0.02))
                 }
             }
@@ -38,12 +63,31 @@ struct SheetMusicView: View {
             }
         }
     }
+
+    private func pageDots(count: Int) -> some View {
+        HStack(spacing: 8) {
+            ForEach(0..<count, id: \.self) { index in
+                Circle()
+                    .fill(index == (currentPage ?? 0) ? Color.primary : Color.secondary.opacity(0.35))
+                    .frame(width: 7, height: 7)
+            }
+        }
+        .padding(.vertical, 6)
+        .padding(.horizontal, 10)
+        .background(.thinMaterial, in: Capsule())
+        .padding(.bottom, 8)
+    }
 }
 
 /// A single sheet image that can be pinch-zoomed and panned.
 private struct ZoomableImage: View {
 
     let url: URL
+
+    /// Whether this page is the one the pager rests on. When it stops being
+    /// current, the zoom resets — a lingering transform would keep overflowing
+    /// (and hit-testing) into the neighboring page.
+    let isCurrent: Bool
 
     @State private var image: UIImage?
     @State private var didFail = false
@@ -61,24 +105,18 @@ private struct ZoomableImage: View {
                     .scaledToFit()
                     .scaleEffect(scale)
                     .offset(offset)
-                    .gesture(
-                        MagnificationGesture()
-                            .onChanged { value in
-                                scale = min(max(lastScale * value, 1), 5)
-                            }
-                            .onEnded { _ in
-                                lastScale = scale
-                                if scale <= 1 { withAnimation { resetPan() } }
-                            }
-                    )
-                    .simultaneousGesture(
-                        DragGesture()
-                            .onChanged { value in
-                                guard scale > 1 else { return }
-                                offset = CGSize(width: lastOffset.width + value.translation.width,
-                                                height: lastOffset.height + value.translation.height)
-                            }
-                            .onEnded { _ in lastOffset = offset }
+                    // Always-on pinch to zoom in from the unzoomed state. (A
+                    // two-finger gesture, so it doesn't compete with paging.)
+                    .gesture(magnification)
+                    // While zoomed, pan with priority over the pager — but
+                    // combined *simultaneously* with magnification: a pinch
+                    // almost always also translates, and a bare high-priority
+                    // drag would win recognition and turn pinching back out
+                    // into panning. Unzoomed, `.subviews` masks this out so an
+                    // always-on drag can't stall the page swipe.
+                    .highPriorityGesture(
+                        pan.simultaneously(with: magnification),
+                        including: scale > 1 ? .all : .subviews
                     )
                     .onTapGesture(count: 2) {
                         withAnimation {
@@ -93,8 +131,15 @@ private struct ZoomableImage: View {
                 ProgressView()
             }
         }
+        .onChange(of: isCurrent) {
+            if !isCurrent && scale > 1 {
+                scale = 1
+                lastScale = 1
+                resetPan()
+            }
+        }
         // Load and decode off the main actor. `.task(id:)` re-runs when the page's
-        // URL changes and cancels the prior load as `TabView` reuses the view.
+        // URL changes and cancels the prior load as the pager reuses the view.
         .task(id: url) {
             image = nil
             didFail = false
@@ -120,6 +165,26 @@ private struct ZoomableImage: View {
                 image.draw(at: .zero)
             }
         }.value
+    }
+
+    private var magnification: some Gesture {
+        MagnificationGesture()
+            .onChanged { value in
+                scale = min(max(lastScale * value, 1), 5)
+            }
+            .onEnded { _ in
+                lastScale = scale
+                if scale <= 1 { withAnimation { resetPan() } }
+            }
+    }
+
+    private var pan: some Gesture {
+        DragGesture()
+            .onChanged { value in
+                offset = CGSize(width: lastOffset.width + value.translation.width,
+                                height: lastOffset.height + value.translation.height)
+            }
+            .onEnded { _ in lastOffset = offset }
     }
 
     private func resetPan() {

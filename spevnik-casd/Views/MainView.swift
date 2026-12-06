@@ -212,37 +212,34 @@ struct MainView: View {
                           selectedTags: $selectedTags)
         }
         .background {
-            navigationLinks(filtered)
+            navigationLinks
         }
     }
 
     @ViewBuilder
-    private func navigationLinks(_ filtered: [Song]) -> some View {
+    private var navigationLinks: some View {
         Spacer()
             .navigationDestination(isPresented: $isShowingSettings, destination: {
                 SettingsView()
             })
             .navigationDestination(isPresented: $isShowingSongDetail, destination: {
-                SongsView(songs: filtered, currentRef: $currentSongRef)
-                    .environment(\.openSongRef, openSong)
+                if let song = songs.first(where: { $0.ref == currentSongRef }) {
+                    SongDetailView(song: song)
+                        .environment(\.openSongRef, openSong)
+                        // Fresh identity per song, so a reference jump resets
+                        // the lyrics' scroll position and transient state
+                        // instead of reusing the previous song's.
+                        .id(song.ref)
+                }
             })
     }
 
     /// Jumps to a (possibly cross-songbook) song — used by reference links in
-    /// the song detail.
+    /// the song detail. Swaps the displayed song in place; the list behind it
+    /// (book, search, filters) stays untouched, so going back returns the user
+    /// exactly where they were.
     private func openSong(_ ref: SongRef) {
-        select(bookRaw: ref.songbook)
-        // Reference jumps always land unfiltered: the search can't match the
-        // target, and a user-tag filter spans songbooks, so either could hide
-        // the destination song.
-        searchText = ""
-        selectedTags = []
-        // Assign the scroll target in a follow-up transaction: swapping the
-        // lazy pager's whole content and setting scrollPosition in one update
-        // can reset the position before the target page is laid out.
-        Task { @MainActor in
-            currentSongRef = ref
-        }
+        currentSongRef = ref
     }
 
     @ViewBuilder
