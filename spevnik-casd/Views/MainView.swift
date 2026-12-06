@@ -2,8 +2,7 @@ import SwiftUI
 import SwiftData
 
 struct MainView: View {
-    
-    @Environment(\.modelContext) private var modelContext
+
     @Environment(\.colorScheme) private var colorScheme
     
     @Query(FetchDescriptor<Song>(predicate: nil,
@@ -17,16 +16,47 @@ struct MainView: View {
     @Query(sort: \BuiltInTag.name)
     private var builtInTags: [BuiltInTag]
 
+    /// Live selection of this window's songbook. Scene-local, so two iPad
+    /// windows can show different books side by side; empty until the scene
+    /// picks a book, falling back to the last book used anywhere.
+    @SceneStorage("selectedSongbook") private var sceneSongbookRaw: String = ""
+
+    /// Last book selected in any window — the default for new scenes (and the
+    /// "remember my book" behavior across launches).
+    @AppStorage("org.valesoft.casd.selectedSongbook") private var lastUsedSongbookRaw: String = Songbook.sh.rawValue
+
     @State private var isShowingSongDetail = false
     @State private var isShowingSettings = false
     @State private var isShowingFilter = false
     @State private var searchText = ""
     @State private var selectedTags: Set<TagID> = []
-    @State private var currentSongNumber: Int?
+    @State private var currentSongRef: SongRef?
 
-    /// Built-in tag names from the precomputed catalog.
+    private var selectedSongbook: Songbook {
+        let raw = sceneSongbookRaw.isEmpty ? lastUsedSongbookRaw : sceneSongbookRaw
+        return Songbook(rawValue: raw) ?? .sh
+    }
+
+    private var songbookSelection: Binding<String> {
+        Binding(
+            get: { selectedSongbook.rawValue },
+            set: { select(bookRaw: $0) }
+        )
+    }
+
+    private func select(bookRaw: String) {
+        guard bookRaw != selectedSongbook.rawValue else { return }
+        sceneSongbookRaw = bookRaw
+        lastUsedSongbookRaw = bookRaw
+        searchText = ""
+    }
+
+    /// Built-in tag names from the current book's precomputed catalog.
+    /// Filtered by the normalized raw value, so a corrupt stored selection
+    /// falls back to SH consistently with the displayed title.
     private var builtInTagNames: [String] {
-        builtInTags.map(\.name)
+        let book = selectedSongbook.rawValue
+        return builtInTags.filter { $0.songbook == book }.map(\.name)
     }
 
     private var userTagNames: [String] {
@@ -44,7 +74,8 @@ struct MainView: View {
     }
 
     private var filteredSongs: [Song] {
-        var result = songs
+        let book = selectedSongbook.rawValue
+        var result = songs.filter { $0.songbook == book }
 
         let query = searchText
             .folding(options: .diacriticInsensitive, locale: Locale.current)
@@ -63,7 +94,10 @@ struct MainView: View {
             let requiredUserSets: [Set<Int>] = tags
                 .filter { $0.kind == .user }
                 .map { tag in
-                    userTags.first { $0.name == tag.name }.map { Set($0.songNumbers) } ?? []
+                    userTags.first { $0.name == tag.name }
+                        .map { userTag in
+                            Set(userTag.songRefs.filter { $0.songbook == book }.map(\.number))
+                        } ?? []
                 }
 
             result = result.filter { song in
@@ -85,7 +119,21 @@ struct MainView: View {
                     .scaleEffect(1.3)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             } else if filtered.isEmpty {
-                ContentUnavailableView.search(text: searchText)
+                if activeTags.isEmpty {
+                    ContentUnavailableView.search(text: searchText)
+                } else {
+                    // A tag filter can legitimately match nothing in the
+                    // current book (tags span songbooks) — explain it and
+                    // offer a way out instead of a search-style empty state.
+                    ContentUnavailableView {
+                        Label("Žiadne piesne", systemImage: "line.3.horizontal.decrease.circle")
+                    } description: {
+                        Text("Zvoleným témam nezodpovedá v tomto spevníku žiadna pieseň.")
+                    } actions: {
+                        Button("Zrušiť filter") { selectedTags = [] }
+                            .buttonStyle(.borderedProminent)
+                    }
+                }
             } else {
                 ScrollView {
                     LazyVStack {
@@ -113,8 +161,22 @@ struct MainView: View {
             }
             
             ToolbarItem(placement: .principal) {
-                Text("Spievajme Hospodinovi")
-                    .bold()
+                Menu {
+                    Picker("Spevník", selection: songbookSelection) {
+                        ForEach(Songbook.allCases) { book in
+                            Text(book.title).tag(book.rawValue)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(selectedSongbook.title)
+                            .bold()
+                            .lineLimit(1)
+                        Image(systemName: "chevron.down")
+                            .font(.caption2.bold())
+                    }
+                }
+                .tint(colorScheme == .dark ? Color.white : Color.black)
             }
 
             ToolbarItem(placement: .topBarTrailing) {
@@ -135,6 +197,15 @@ struct MainView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            // Snapshot the scene's book once. Without this the empty-scene
+            // fallback to `lastUsedSongbookRaw` stays live, and a window whose
+            // picker was never touched would keep following book switches made
+            // in other windows.
+            if sceneSongbookRaw.isEmpty {
+                sceneSongbookRaw = lastUsedSongbookRaw
+            }
+        }
         .sheet(isPresented: $isShowingFilter) {
             TagFilterView(builtInTags: builtInTagNames,
                           userTags: userTagNames,
@@ -152,14 +223,32 @@ struct MainView: View {
                 SettingsView()
             })
             .navigationDestination(isPresented: $isShowingSongDetail, destination: {
-                SongsView(songs: filtered, currentNumber: $currentSongNumber)
+                SongsView(songs: filtered, currentRef: $currentSongRef)
+                    .environment(\.openSongRef, openSong)
             })
+    }
+
+    /// Jumps to a (possibly cross-songbook) song — used by reference links in
+    /// the song detail.
+    private func openSong(_ ref: SongRef) {
+        select(bookRaw: ref.songbook)
+        // Reference jumps always land unfiltered: the search can't match the
+        // target, and a user-tag filter spans songbooks, so either could hide
+        // the destination song.
+        searchText = ""
+        selectedTags = []
+        // Assign the scroll target in a follow-up transaction: swapping the
+        // lazy pager's whole content and setting scrollPosition in one update
+        // can reset the position before the target page is laid out.
+        Task { @MainActor in
+            currentSongRef = ref
+        }
     }
 
     @ViewBuilder
     private func row(song: Song) -> some View {
         Button {
-            currentSongNumber = song.number
+            currentSongRef = song.ref
             isShowingSongDetail = true
         } label: {
             HStack(alignment: .center, spacing: 12) {

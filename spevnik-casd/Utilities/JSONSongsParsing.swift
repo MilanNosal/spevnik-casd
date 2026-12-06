@@ -1,18 +1,25 @@
 import Foundation
 
-/// Version of the bundled songbook data (`spevnik-sh.json`). Bump by hand
-/// whenever the bundled data changes — the app re-seeds the store when this
-/// differs from the last seeded version. Starts at 1; the stored default is 0,
-/// so fresh installs and installs predating data versioning seed once.
-let songBookDataVersion = 1
+/// Version of the bundled songbook data (the `spevnik-*.json` resources as a
+/// whole). Bump by hand whenever any bundled data changes — the app re-seeds
+/// the store when this differs from the last seeded version. The stored
+/// default is 0, so fresh installs and installs predating data versioning
+/// seed once. Version 2 introduced the ZH and PS songbooks.
+let songBookDataVersion = 2
 
-func parseSongsFromArchive() -> [SongStub]? {
-    guard let url = Bundle.main.url(forResource: "spevnik-sh", withExtension: "json"),
-          let data = try? Data(contentsOf: url),
-          let songs = try? JSONDecoder().decode([SongStub].self, from: data) else {
-        return nil
+enum SongParsingError: Error {
+    case missingResource(Songbook)
+}
+
+/// Throws instead of returning nil so a broken bundled archive surfaces the
+/// underlying `DecodingError` — it names the offending record and key, which
+/// matters now that three hand-edited JSON files ship with the app.
+func parseSongs(for book: Songbook) throws -> [SongStub] {
+    guard let url = Bundle.main.url(forResource: book.resourceName, withExtension: "json") else {
+        throw SongParsingError.missingResource(book)
     }
-    return songs
+    let data = try Data(contentsOf: url)
+    return try JSONDecoder().decode([SongStub].self, from: data)
 }
 
 struct SongStub: Codable {

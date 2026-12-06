@@ -17,6 +17,7 @@ struct SettingsView: View {
     @State private var pendingImport: ProfileBackup?
     @State private var isPickingImportFile = false
     @State private var resultMessage: String?
+    @State private var importReadTask: Task<Void, Never>?
 
     var body: some View {
         ScrollView {
@@ -129,13 +130,26 @@ struct SettingsView: View {
                 resultMessage = "Import zlyhal: \(error.localizedDescription)"
             }
         case .success(let url):
-            do {
-                let accessing = url.startAccessingSecurityScopedResource()
-                defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-                pendingImport = try ProfileBackup.decode(try Data(contentsOf: url))
-            } catch {
-                resultMessage = (error as? ProfileBackupError)?.errorDescription
-                    ?? ProfileBackupError.unreadable.errorDescription
+            // A slow provider read (e.g. iCloud download) can outlive a newer
+            // selection — cancel the previous read and ignore superseded
+            // completions, so an older file can't overwrite `pendingImport`.
+            importReadTask?.cancel()
+            importReadTask = Task {
+                do {
+                    let data = try await ProfileBackup.read(from: url)
+                    guard !Task.isCancelled else { return }
+                    pendingImport = try ProfileBackup.decode(data)
+                } catch is CancellationError {
+                    // superseded by a newer selection
+                } catch let error as ProfileBackupError {
+                    guard !Task.isCancelled else { return }
+                    resultMessage = error.errorDescription
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    // Reading failed (access, download, provider) — distinct
+                    // from "this isn't a backup file".
+                    resultMessage = "Súbor sa nepodarilo prečítať: \(error.localizedDescription)"
+                }
             }
         }
     }

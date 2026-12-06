@@ -6,10 +6,15 @@ import SwiftData
 /// `Song.builtInTags`.
 @Model
 final class BuiltInTag {
-    @Attribute(.unique)
+    /// Raw value of `Songbook`; tags are scoped per book (names and language
+    /// differ between hymnals). Literal default — see `Song.songbook`.
+    /// Uniqueness of (songbook, name) is kept by the seeder's reconcile pass,
+    /// not by a constraint.
+    var songbook: String = "SH"
     var name: String
 
-    init(name: String) {
+    init(songbook: String, name: String) {
+        self.songbook = songbook
         self.name = name
     }
 }

@@ -9,17 +9,28 @@ import SwiftData
 /// keeps the SwiftData store local-only, so the unique-name constraint is fine.
 @Model
 final class UserTag {
+    /// The tag's identity. The SwiftData store is local-only (the planned
+    /// iCloud mirror goes through `NSUbiquitousKeyValueStore`), so the unique
+    /// constraint is fine to keep.
     @Attribute(.unique)
     var name: String
+
+    /// Songs across all songbooks. One tag can span books; filtering per book
+    /// happens at the call site.
+    var songRefs: [SongRef] = []
+
+    /// Deprecated: pre-multi-songbook storage (implicitly SH). Migrated into
+    /// `songRefs` by the seeder on first launch after the upgrade; kept so the
+    /// schema change stays a lightweight migration.
     var songNumbers: [Int] = []
 
-    init(name: String, songNumbers: [Int] = []) {
+    init(name: String, songRefs: [SongRef] = []) {
         self.name = name
-        self.songNumbers = songNumbers
+        self.songRefs = songRefs
     }
 
-    func contains(songNumber: Int) -> Bool {
-        songNumbers.contains(songNumber)
+    func contains(_ ref: SongRef) -> Bool {
+        songRefs.contains(ref)
     }
 }
 

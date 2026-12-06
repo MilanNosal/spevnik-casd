@@ -8,7 +8,9 @@ options:
 packages:
   ZIPFoundation:
     url: https://github.com/weichsel/ZIPFoundation
-    from: 0.9.21
+    # Exact pin: Package.resolved is not tracked (the xcodeproj is generated),
+    # so a range here would silently float to new upstream patch releases.
+    exactVersion: 0.9.21
 
 targets:
   spevnik-casd:
@@ -16,11 +18,6 @@ targets:
     platform: iOS
     sources:
       - path: spevnik-casd
-        excludes:
-          # Not yet wired into the app; will be bundled with the multi-songbook work.
-          - Resources/spevnik-zh.json
-          - Resources/spevnik-ps.json
-          - Resources/references.json
     dependencies:
       - package: ZIPFoundation
     scheme: {}

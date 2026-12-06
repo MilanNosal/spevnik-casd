@@ -6,9 +6,10 @@ import SwiftData
 /// section, so backups from versions that lack (or add) a section still import.
 /// Today the only section is the user's own tags.
 ///
-/// Each tag carries a `songbook` identifier so the format survives the planned
-/// multi-songbook model: today everything is "SH", and an import silently skips
-/// tags for songbooks this app version doesn't know.
+/// A tag spanning several songbooks is stored as one entry per (name, songbook)
+/// pair; import merges entries by name, so cross-book tags survive the round
+/// trip. Entries for songbooks this app version doesn't know are silently
+/// skipped.
 struct ProfileBackup: Codable {
     var version: Int
     var exportedAt: Date
@@ -24,7 +25,7 @@ struct ProfileBackup: Codable {
     }
 
     static let currentVersion = 1
-    static let currentSongbook = "SH"
+    static let knownSongbooks = Set(Songbook.allCases.map(\.rawValue))
 
     enum ImportMode {
         case merge
@@ -53,12 +54,31 @@ extension ProfileBackup {
     @MainActor
     static func exportData(from context: ModelContext) throws -> Data {
         let tags = try context.fetch(FetchDescriptor<UserTag>(sortBy: [SortDescriptor(\.name)]))
+        var entries: [TagBackup] = []
+        for tag in tags {
+            // Union in legacy pre-migration assignments (implicitly SH): if the
+            // user exports before the seed migrated them (or seeding keeps
+            // failing), songRefs alone would produce an empty backup whose
+            // replace-import would wipe the real data. After migration
+            // `songNumbers` is empty and this is a no-op.
+            let refs = Set(tag.songRefs)
+                .union(tag.songNumbers.map { SongRef(songbook: Songbook.sh.rawValue, number: $0) })
+            let byBook = Dictionary(grouping: refs, by: \.songbook)
+            if byBook.isEmpty {
+                // Keep empty tags so their names survive the round trip.
+                entries.append(TagBackup(songbook: Songbook.sh.rawValue, name: tag.name, songNumbers: []))
+            } else {
+                for book in byBook.keys.sorted() {
+                    entries.append(TagBackup(songbook: book,
+                                             name: tag.name,
+                                             songNumbers: byBook[book]!.map(\.number).sorted()))
+                }
+            }
+        }
         let backup = ProfileBackup(
             version: currentVersion,
             exportedAt: Date(),
-            userTags: tags.map {
-                TagBackup(songbook: currentSongbook, name: $0.name, songNumbers: $0.songNumbers.sorted())
-            }
+            userTags: entries
         )
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -68,11 +88,40 @@ extension ProfileBackup {
 
     static func suggestedFileName(for date: Date = Date()) -> String {
         let formatter = DateFormatter()
+        // Fixed locale and calendar so the filename date stays Gregorian with
+        // Latin digits regardless of the device's region settings.
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
         formatter.dateFormat = "yyyy-MM-dd"
         return "spevnik-zaloha-\(formatter.string(from: date))"
     }
 
     // MARK: - Import
+
+    /// Reads the picked backup file off the main thread with file coordination,
+    /// so a not-yet-downloaded iCloud Drive item gets fetched instead of
+    /// failing, and a slow provider can't block the UI.
+    static func read(from url: URL) async throws -> Data {
+        try await Task.detached(priority: .userInitiated) {
+            let accessing = url.startAccessingSecurityScopedResource()
+            defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+
+            var coordinationError: NSError?
+            var readError: Error?
+            var data: Data?
+            NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { actualURL in
+                do {
+                    data = try Data(contentsOf: actualURL)
+                } catch {
+                    readError = error
+                }
+            }
+            if let coordinationError { throw coordinationError }
+            if let readError { throw readError }
+            guard let data else { throw CocoaError(.fileReadUnknown) }
+            return data
+        }.value
+    }
 
     static func decode(_ data: Data) throws -> ProfileBackup {
         let decoder = JSONDecoder()
@@ -117,40 +166,65 @@ extension ProfileBackup {
 
     // MARK: User tags section
 
-    /// Tags from this backup that apply to the current songbook, with empty
-    /// names dropped and duplicate names merged. Numbers are not yet validated
-    /// against the store — that needs a context, see `applyUserTags`.
-    var sanitizedTags: [TagBackup] {
-        var byName: [String: [Int]] = [:]
+    /// Tags from this backup for songbooks this app knows, with empty names
+    /// dropped and entries merged by name across books. Numbers are not yet
+    /// validated against the store — that needs a context, see `applyUserTags`.
+    var sanitizedTags: [(name: String, refs: [SongRef])] {
+        var byName: [String: Set<SongRef>] = [:]
         var order: [String] = []
-        for tag in userTags ?? [] where tag.songbook == Self.currentSongbook {
+        for tag in userTags ?? [] where Self.knownSongbooks.contains(tag.songbook) {
             let name = tag.name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else { continue }
             if byName[name] == nil { order.append(name) }
-            byName[name, default: []].append(contentsOf: tag.songNumbers)
+            byName[name, default: []].formUnion(tag.songNumbers.map { SongRef(songbook: tag.songbook, number: $0) })
         }
-        return order.map { TagBackup(songbook: Self.currentSongbook, name: $0, songNumbers: Array(Set(byName[$0]!)).sorted()) }
+        return order.map { (name: $0, refs: Self.sorted(byName[$0]!)) }
+    }
+
+    private static func sorted(_ refs: some Collection<SongRef>) -> [SongRef] {
+        refs.sorted { ($0.songbook, $0.number) < ($1.songbook, $1.number) }
     }
 
     @MainActor
     private func applyUserTags(mode: ImportMode, in context: ModelContext) throws -> Int {
-        let validNumbers = Set(try context.fetch(FetchDescriptor<Song>()).map(\.number))
-        let incoming = sanitizedTags.map {
-            TagBackup(songbook: $0.songbook, name: $0.name, songNumbers: $0.songNumbers.filter(validNumbers.contains))
+        // Valid song numbers per book, to drop refs to songs that don't exist.
+        var validByBook: [String: Set<Int>] = [:]
+        for song in try context.fetch(FetchDescriptor<Song>()) {
+            validByBook[song.songbook, default: []].insert(song.number)
+        }
+        let incoming: [(name: String, refs: [SongRef])] = sanitizedTags.map { tag in
+            (tag.name, tag.refs.filter { validByBook[$0.songbook]?.contains($0.number) == true })
         }
 
         let existing = try context.fetch(FetchDescriptor<UserTag>())
+        let byName = Dictionary(existing.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
         switch mode {
         case .replace:
-            for tag in existing { context.delete(tag) }
-            for tag in incoming { context.insert(UserTag(name: tag.name, songNumbers: tag.songNumbers)) }
-        case .merge:
-            let byName = Dictionary(existing.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
+            // Update same-named tags in place and delete only the absent ones.
+            // Deleting and re-inserting the same unique name in one pending
+            // transaction is order-dependent (the upsert can land on the row
+            // being deleted) and could drop the imported tag.
+            let incomingNames = Set(incoming.map(\.name))
+            for tag in existing where !incomingNames.contains(tag.name) {
+                context.delete(tag)
+            }
             for tag in incoming {
                 if let current = byName[tag.name] {
-                    current.songNumbers = Array(Set(current.songNumbers).union(tag.songNumbers)).sorted()
+                    current.songRefs = tag.refs
+                    // Clear legacy pre-migration numbers too: export and the
+                    // seed migration union them back in, which would resurrect
+                    // assignments the user explicitly replaced.
+                    current.songNumbers = []
                 } else {
-                    context.insert(UserTag(name: tag.name, songNumbers: tag.songNumbers))
+                    context.insert(UserTag(name: tag.name, songRefs: tag.refs))
+                }
+            }
+        case .merge:
+            for tag in incoming {
+                if let current = byName[tag.name] {
+                    current.songRefs = Self.sorted(Set(current.songRefs).union(tag.refs))
+                } else {
+                    context.insert(UserTag(name: tag.name, songRefs: tag.refs))
                 }
             }
         }

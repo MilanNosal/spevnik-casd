@@ -1,15 +1,23 @@
 import SwiftUI
+import SwiftData
 
 struct SongView: View {
 
     @AppStorage("org.valesoft.casd.breakingLines") private var showLineBreaks = true
 
     @Environment(SheetStore.self) private var sheetStore
+    @Environment(ReferencesStore.self) private var referencesStore
+    @Environment(\.modelContext) private var modelContext
 
     var song: Song
 
     @State private var isShowingSheets = false
     @State private var isShowingTagEditor = false
+    @State private var isShowingReferences = false
+
+    /// Cached per page: computing this in `body` would rerun a SwiftData
+    /// fetch per reference on every evaluation while swiping.
+    @State private var references: [ReferencesStore.DisplayReference] = []
 
     private var sortedVerses: [SongVerse] {
         song.verses.sorted(by: { $0.orderIndex < $1.orderIndex })
@@ -19,11 +27,35 @@ struct SongView: View {
         song.sheets.contains { sheetStore.imageURL(for: $0) != nil }
     }
 
+    /// Keeps only references whose target actually exists in the store, so
+    /// data drift (e.g. a song added to one book only) can't produce a dead
+    /// link — the implicit SH↔ZH pairing is an unchecked data invariant.
+    private func refreshReferences() {
+        references = referencesStore.references(for: song.ref).filter { targetExists($0.target) }
+    }
+
+    private func targetExists(_ ref: SongRef) -> Bool {
+        let book = ref.songbook
+        let number = ref.number
+        let descriptor = FetchDescriptor<Song>(
+            predicate: #Predicate<Song> { $0.songbook == book && $0.number == number }
+        )
+        return ((try? modelContext.fetchCount(descriptor)) ?? 0) > 0
+    }
+
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 12) {
-                ForEach(sortedVerses, id: \.orderIndex) { verse in
-                    verseView(verse)
+                if sortedVerses.isEmpty {
+                    // A handful of Písně Sionské entries exist in the hymnal's
+                    // index but have no digitized text.
+                    ContentUnavailableView("Text piesne nie je k dispozícii",
+                                           systemImage: "doc.plaintext")
+                        .padding(.top, 60)
+                } else {
+                    ForEach(sortedVerses, id: \.orderIndex) { verse in
+                        verseView(verse)
+                    }
                 }
 
                 Spacer()
@@ -40,6 +72,9 @@ struct SongView: View {
                 if hasSheets {
                     sheetButton
                 }
+                if !references.isEmpty {
+                    referencesButton
+                }
             }
             .padding(EdgeInsets(top: 0, leading: 0, bottom: 20, trailing: 16))
         }
@@ -48,6 +83,22 @@ struct SongView: View {
         }
         .sheet(isPresented: $isShowingTagEditor) {
             SongTagEditorView(song: song)
+        }
+        .sheet(isPresented: $isShowingReferences) {
+            ReferencesView(title: song.title, references: references)
+        }
+        .task(id: song.ref) {
+            refreshReferences()
+        }
+        .onChange(of: referencesStore.isLoaded) {
+            // The index loads in the background at launch; pages shown before
+            // it finished need a recompute.
+            refreshReferences()
+        }
+        .onChange(of: referencesStore.storeGeneration) {
+            // Seeding finished after this page validated its targets — links
+            // to the freshly seeded books were filtered out and need a retry.
+            refreshReferences()
         }
     }
 
@@ -73,6 +124,18 @@ struct SongView: View {
                 .background(.thinMaterial, in: Circle())
         }
         .accessibilityLabel("Zobraziť noty")
+    }
+
+    private var referencesButton: some View {
+        Button {
+            isShowingReferences = true
+        } label: {
+            Image(systemName: "link")
+                .font(.title2)
+                .padding(14)
+                .background(.thinMaterial, in: Circle())
+        }
+        .accessibilityLabel("Súvisiace piesne")
     }
     
     @ViewBuilder

@@ -68,7 +68,7 @@ struct SongTagEditorView: View {
     
     @ViewBuilder
     private func row(for tag: UserTag) -> some View {
-        let isAssigned = tag.contains(songNumber: song.number)
+        let isAssigned = tag.contains(song.ref)
         Button {
             toggle(tag)
         } label: {
@@ -121,10 +121,10 @@ struct SongTagEditorView: View {
     }
 
     private func toggle(_ tag: UserTag) {
-        if let index = tag.songNumbers.firstIndex(of: song.number) {
-            tag.songNumbers.remove(at: index)
+        if let index = tag.songRefs.firstIndex(of: song.ref) {
+            tag.songRefs.remove(at: index)
         } else {
-            tag.songNumbers.append(song.number)
+            tag.songRefs.append(song.ref)
         }
     }
 
@@ -140,8 +140,8 @@ struct SongTagEditorView: View {
             tag = UserTag(name: name)
             modelContext.insert(tag)
         }
-        if !tag.contains(songNumber: song.number) {
-            tag.songNumbers.append(song.number)
+        if !tag.contains(song.ref) {
+            tag.songRefs.append(song.ref)
         }
         newTagName = ""
     }
