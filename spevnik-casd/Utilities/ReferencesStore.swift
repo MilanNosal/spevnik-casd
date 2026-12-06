@@ -74,7 +74,7 @@ final class ReferencesStore {
     // MARK: - Loading
 
     /// Highest references.json format version this build understands.
-    private static let supportedFileVersion = 1
+    private nonisolated static let supportedFileVersion = 1
 
     private struct ReferencesFile: Codable {
         var version: Int
